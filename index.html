@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>Clique — suas fotos</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='9' fill='%230f766e'/><circle cx='16' cy='16' r='7' fill='none' stroke='white' stroke-width='3'/></svg>">
+<style>
+:root{--cor:#0f766e;--cinza:#737373;--linha:#e5e5e5}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font:14px/1.4 system-ui,-apple-system,Roboto,sans-serif;color:#171717;background:#fff}
+#app{max-width:520px;margin:0 auto;min-height:100vh;min-height:100dvh;padding-bottom:calc(58px + env(safe-area-inset-bottom))}
+a{color:inherit;text-decoration:none}
+button,input,textarea{font:inherit;color:inherit}
+[hidden]{display:none!important}
+button{background:none;border:0;cursor:pointer}
+button:disabled{opacity:.5}
+input,textarea{width:100%;border:1px solid var(--linha);border-radius:10px;padding:12px;background:#fafafa;font-size:16px}
+textarea{resize:vertical;min-height:80px}
+.btn{background:var(--cor);color:#fff;border-radius:10px;padding:11px 16px;font-weight:600;min-height:44px}
+.btn.claro{background:#efefef;color:#171717}
+.topo{position:sticky;top:0;z-index:5;background:#fff;border-bottom:1px solid var(--linha);display:flex;align-items:center;gap:8px;padding:0 12px;height:52px}
+.topo h1{font-size:18px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.marca{font:700 italic 26px Georgia,serif;color:var(--cor)}
+.ic{width:44px;height:44px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.ic svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.curtiu svg{fill:#e11d48;stroke:#e11d48}
+nav{position:fixed;left:0;right:0;bottom:0;max-width:520px;margin:0 auto;display:flex;justify-content:space-around;align-items:center;background:#fff;border-top:1px solid var(--linha);height:calc(58px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom);z-index:5}
+nav a.on{color:var(--cor)}
+.av{width:36px;height:36px;border-radius:50%;background:#d4d4d4;color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:700;flex:none;overflow:hidden;text-transform:uppercase}
+.av img{width:100%;height:100%;object-fit:cover}
+.av.g{width:84px;height:84px;font-size:32px}
+.linha{display:flex;align-items:center;gap:10px;padding:8px 12px}
+.cresce{flex:1;min-width:0;overflow-wrap:anywhere}
+.cinza{color:var(--cinza)}
+.post{border-bottom:1px solid var(--linha);padding-bottom:10px}
+.foto{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#f5f5f5;touch-action:manipulation;user-select:none}
+.foto.inteira{aspect-ratio:auto;height:auto;max-height:80vh;object-fit:contain}
+.txt{padding:2px 12px;overflow-wrap:anywhere;white-space:pre-wrap}
+.abas{display:flex;border-bottom:1px solid var(--linha)}
+.abas button{flex:1;padding:12px;font-weight:600;color:var(--cinza);border-bottom:2px solid transparent}
+.abas button.on{color:#171717;border-color:#171717}
+.grade{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+.grade img{width:100%;aspect-ratio:1;object-fit:cover;display:block;background:#f5f5f5}
+.nums{display:flex;flex:1;justify-content:space-around;text-align:center}
+.nums b{display:block;font-size:17px}
+.form{display:flex;flex-direction:column;gap:10px;padding:16px}
+.vazio{text-align:center;padding:48px 24px;color:var(--cinza)}
+.vazio .btn{margin-top:14px;display:inline-block}
+.entrar{padding:12vh 28px 24px;text-align:center}
+.entrar .marca{font-size:54px}
+.entrar .form{padding:20px 0}
+.erro{color:#b91c1c;min-height:20px}
+#aviso{position:fixed;left:16px;right:16px;bottom:74px;max-width:488px;margin:0 auto;background:#171717;color:#fff;padding:12px;border-radius:10px;text-align:center;z-index:9;display:none}
+.enviar{display:flex;gap:8px;padding:10px 12px}
+</style>
+</head>
+<body>
+<div id="app"><p class="vazio">Carregando…</p></div>
+<div id="aviso" role="status"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"></script>
+<script>
+"use strict";
+const URL_SB = "https://ueatucskcpfaapxxodpz.supabase.co";
+// Chave pública: pode ficar no código. Quem protege os dados são as regras do banco.
+const CHAVE = "sb_publishable_GlW6XYn-CmXQAzFgCbogYw_y98LYfKK";
+const app = document.getElementById("app");
+let sb, eu = null, perfil = null, vez = 0, aba = "todos";
+const PERFIL = "id,usuario,nome,bio,avatar";
+
+const $ = s => app.querySelector(s);
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const urlFoto = c => `${URL_SB}/storage/v1/object/public/foto/${c}`;
+const avatar = (p, g) => `<span class="av ${g||""}">${p.avatar ? `<img src="${esc(urlFoto(p.avatar))}" alt="">` : esc(p.usuario[0])}</span>`;
+const nomeLink = p => `<a href="#/u/${p.id}"><b>${esc(p.usuario)}</b></a>`;
+const ICONES = {
+  casa:'<path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/>', lupa:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-5-5"/>',
+  mais:'<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M12 8v8M8 12h8"/>',
+  coracao:'<path d="M12 20S3 14.5 3 8.8A4.8 4.8 0 0112 6.5a4.8 4.8 0 019 2.3C21 14.5 12 20 12 20z"/>',
+  balao:'<path d="M21 11.5a8.5 8.5 0 01-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1121 11.5z"/>',
+  pessoa:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6 8-6s8 2 8 6"/>',
+  volta:'<path d="M15 5l-7 7 7 7"/>', lixo:'<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14"/>'
+};
+const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[n]}</svg>`;
+
+let relogio;
+function aviso(t){ const a = document.getElementById("aviso"); a.textContent = t; a.style.display = "block"; clearTimeout(relogio); relogio = setTimeout(() => a.style.display = "none", 3500); }
+function traduz(e){
+  const m = (e && e.message) || "";
+  if (/Invalid login/i.test(m)) return "E-mail ou senha errados.";
+  if (/already registered/i.test(m)) return "Esse e-mail já tem conta. Toque em Entrar.";
+  if (/not confirmed/i.test(m)) return "Confirme o seu e-mail antes de entrar.";
+  if (/not authorized|sending confirmation|rate limit/i.test(m)) return "O cadastro está travado na confirmação de e-mail. O dono do app precisa desligar “Confirm email” no Supabase.";
+  if (/invalid.*email|email.*invalid|validate email/i.test(m)) return "Esse e-mail não é válido.";
+  if (/Password should/i.test(m)) return "A senha precisa ter pelo menos 6 caracteres.";
+  if (/foto_perfis_usuario_key/.test(m)) return "Esse nome de usuário já existe.";
+  if (/fetch|network/i.test(m)) return "Sem internet ou servidor fora do ar. Tente de novo.";
+  return "Algo deu errado. Tente de novo.";
+}
+// Executa um pedido ao banco e transforma erro em exceção
+async function q(pedido){ const r = await pedido; if (r.error) throw r.error; return r; }
+// Impede toque repetido enquanto uma ação está em andamento
+async function ocupado(botao, fn){
+  if (botao.disabled) return; botao.disabled = true;
+  try { await fn(); } catch(e){ console.warn(e); aviso(traduz(e)); }
+  finally { botao.disabled = false; }
+}
+
+function tela(titulo, corpo, { voltar, direita = "", menu = true } = {}){
+  const r = location.hash.split("/")[1] || "feed";
+  const item = (rota, icone, nome, on) => `<a class="ic ${on?"on":""}" href="#/${rota}" aria-label="${nome}">${ic(icone)}</a>`;
+  app.innerHTML = `<header class="topo">${voltar ? `<button class="ic" id="voltar" aria-label="Voltar">${ic("volta")}</button>` : ""}${titulo}${direita}</header><main>${corpo}</main>` +
+    (menu ? `<nav>${item("feed","casa","Início",r==="feed")}${item("buscar","lupa","Buscar",r==="buscar")}${item("novo","mais","Publicar",r==="novo")}${item("atividade","coracao","Atividade",r==="atividade")}${item("u/"+eu.id,"pessoa","Meu perfil",r==="u" && location.hash.endsWith(eu.id))}</nav>` : "");
+  if (voltar) $("#voltar").onclick = () => history.length > 1 ? history.back() : location.hash = "#/feed";
+}
+
+/* ---------- entrar e criar conta ---------- */
+function telaEntrar(criando){
+  app.innerHTML = `<div class="entrar"><div class="marca">Clique</div><p class="cinza">${criando ? "Crie sua conta para ver e postar fotos." : "Entre para ver as fotos."}</p>
+  <form class="form"><input id="email" type="email" placeholder="E-mail" autocomplete="email" required>
+  <input id="senha" type="password" placeholder="Senha (mínimo 6)" autocomplete="${criando?"new-password":"current-password"}" minlength="6" required>
+  <button class="btn">${criando ? "Criar conta" : "Entrar"}</button><p class="erro" id="erro"></p></form>
+  <button id="troca"><span class="cinza">${criando ? "Já tem conta?" : "Não tem conta?"}</span> <b>${criando ? "Entrar" : "Criar conta"}</b></button></div>`;
+  $("#troca").onclick = () => telaEntrar(!criando);
+  $("form").onsubmit = ev => { ev.preventDefault(); const b = $("form .btn"); ocupado(b, async () => {
+    const dados = { email: $("#email").value.trim(), password: $("#senha").value };
+    $("#erro").textContent = "";
+    const r = criando ? await sb.auth.signUp(dados) : await sb.auth.signInWithPassword(dados);
+    if (r.error) { $("#erro").textContent = traduz(r.error); return; }
+    if (!r.data.session) { $("#erro").textContent = "Conta criada. Abra o e-mail de confirmação e depois toque em Entrar."; return; }
+    await comecar(r.data.session);
+  }); };
+}
+
+function telaPrimeiroPerfil(){
+  app.innerHTML = `<div class="entrar"><div class="marca">Clique</div><p class="cinza">Escolha como as pessoas vão te ver.</p>
+  <form class="form"><input id="usuario" placeholder="nome de usuário (ex: maria.silva)" maxlength="20" autocapitalize="none" autocorrect="off" required>
+  <input id="nome" placeholder="Seu nome" maxlength="40"><button class="btn">Começar</button><p class="erro" id="erro"></p></form>
+  <button id="sair" class="cinza">Sair</button></div>`;
+  $("#sair").onclick = () => sb.auth.signOut();
+  $("form").onsubmit = ev => { ev.preventDefault(); ocupado($("form .btn"), async () => {
+    const usuario = $("#usuario").value.trim().toLowerCase();
+    if (!/^[a-z0-9_.]{3,20}$/.test(usuario)) { $("#erro").textContent = "Use de 3 a 20 letras sem acento, números, ponto ou _"; return; }
+    const r = await sb.from("foto_perfis").insert({ id: eu.id, usuario, nome: $("#nome").value.trim() }).select(PERFIL).single();
+    if (r.error) { $("#erro").textContent = traduz(r.error); return; }
+    perfil = r.data; location.hash = "#/feed"; rota();
+  }); };
+}
+
+/* ---------- publicações ---------- */
+const CAMPOS_POST = () => `id,imagem,legenda,criado_em,autor:foto_perfis!foto_posts_autor_fkey(${PERFIL}),curtidas:foto_curtidas(count),minha:foto_curtidas(usuario_id),comentarios:foto_comentarios(count)`;
+const pedidoPosts = () => sb.from("foto_posts").select(CAMPOS_POST()).eq("minha.usuario_id", eu.id).order("criado_em", { ascending:false }).order("id", { ascending:false });
+
+function quando(d){
+  const s = Math.max(0, (Date.now() - new Date(d)) / 1000);
+  if (s < 60) return "agora"; if (s < 3600) return Math.floor(s/60) + " min"; if (s < 86400) return Math.floor(s/3600) + " h";
+  if (s < 604800) return Math.floor(s/86400) + " d"; return new Date(d).toLocaleDateString("pt-BR");
+}
+const curtidasTxt = n => n === 1 ? "1 curtida" : n + " curtidas";
+
+function htmlPost(p, inteira){
+  const curtiu = p.minha.length > 0, n = p.curtidas[0].count;
+  return `<article class="post" data-id="${p.id}" data-n="${n}">
+  <div class="linha">${avatar(p.autor)}<div class="cresce">${nomeLink(p.autor)}</div>${p.autor.id === eu.id ? `<button class="ic apagar" aria-label="Apagar publicação">${ic("lixo")}</button>` : ""}</div>
+  <img class="foto ${inteira?"inteira":""}" src="${esc(urlFoto(p.imagem))}" alt="Foto de ${esc(p.autor.usuario)}" loading="lazy">
+  <div><button class="ic curtir ${curtiu?"curtiu":""}" aria-label="Curtir" aria-pressed="${curtiu}">${ic("coracao")}</button><a class="ic" href="#/p/${p.id}" aria-label="Comentar">${ic("balao")}</a></div>
+  <div class="txt"><b class="qtd">${curtidasTxt(n)}</b></div>
+  ${p.legenda ? `<div class="txt">${nomeLink(p.autor)} ${esc(p.legenda)}</div>` : ""}
+  <div class="txt"><a class="cinza" href="#/p/${p.id}">${p.comentarios[0].count ? "Ver comentários (" + p.comentarios[0].count + ")" : "Comentar"}</a> <span class="cinza">· ${quando(p.criado_em)}</span></div></article>`;
+}
+
+function ligarPosts(caminhos, depoisDeApagar){
+  app.querySelectorAll("article:not([data-ok])").forEach(a => {
+    a.dataset.ok = 1;
+    const id = Number(a.dataset.id), botao = a.querySelector(".curtir"), foto = a.querySelector(".foto");
+    const curtir = () => ocupado(botao, async () => {
+      const ja = botao.classList.contains("curtiu");
+      const pinta = (on, n) => { botao.classList.toggle("curtiu", on); botao.setAttribute("aria-pressed", on); a.dataset.n = n; a.querySelector(".qtd").textContent = curtidasTxt(n); };
+      const n = Number(a.dataset.n);
+      pinta(!ja, Math.max(0, n + (ja ? -1 : 1)));
+      const r = ja ? await sb.from("foto_curtidas").delete().eq("post_id", id).eq("usuario_id", eu.id)
+                   : await sb.from("foto_curtidas").insert({ post_id:id });
+      if (r.error && r.error.code !== "23505") { pinta(ja, n); throw r.error; }
+    });
+    botao.onclick = curtir;
+    let ultimo = 0;
+    foto.onclick = () => { const t = Date.now(); if (t - ultimo < 350) { if (!botao.classList.contains("curtiu")) curtir(); ultimo = 0; } else ultimo = t; };
+    const del = a.querySelector(".apagar");
+    if (del) del.onclick = () => { if (!confirm("Apagar esta publicação?")) return; ocupado(del, async () => {
+      await q(sb.from("foto_posts").delete().eq("id", id));
+      const caminho = caminhos.get(id);
+      if (caminho) await sb.storage.from("foto").remove([caminho]);
+      a.remove(); aviso("Publicação apagada."); if (depoisDeApagar) depoisDeApagar();
+    }); };
+  });
+}
+
+async function telaFeed(v){
+  tela(`<h1><span class="marca">Clique</span></h1>`, `<div class="abas"><button data-a="todos" class="${aba==="todos"?"on":""}">Todos</button><button data-a="seguindo" class="${aba==="seguindo"?"on":""}">Seguindo</button></div><div id="lista"><p class="vazio">Carregando…</p></div><div id="mais" class="vazio" hidden><button class="btn claro">Ver mais</button></div>`);
+  app.querySelectorAll("[data-a]").forEach(b => b.onclick = () => { if (aba !== b.dataset.a) { aba = b.dataset.a; rota(); } });
+  let ids = null;
+  if (aba === "seguindo") {
+    const r = await q(sb.from("foto_seguidores").select("seguido").eq("seguidor", eu.id));
+    ids = r.data.map(x => x.seguido).concat(eu.id);
+  }
+  const caminhos = new Map(); let ultimoId = null;
+  async function carregar(){
+    let p = pedidoPosts().limit(10);
+    if (ids) p = p.in("autor", ids);
+    // continua a partir da última foto mostrada (não repete se alguém postar no meio)
+    if (ultimoId) p = p.lt("id", ultimoId);
+    const { data } = await q(p);
+    if (v !== vez) return;
+    const lista = $("#lista");
+    if (!ultimoId) lista.innerHTML = data.length ? "" : `<div class="vazio">${aba==="todos" ? "Ainda não há fotos.<br><a class=\"btn\" href=\"#/novo\">Publicar a primeira</a>" : "Siga pessoas para ver as fotos delas aqui.<br><a class=\"btn\" href=\"#/buscar\">Procurar pessoas</a>"}</div>`;
+    data.forEach(x => caminhos.set(x.id, x.imagem));
+    if (data.length) ultimoId = data[data.length-1].id;
+    lista.insertAdjacentHTML("beforeend", data.map(x => htmlPost(x)).join(""));
+    ligarPosts(caminhos);
+    $("#mais").hidden = data.length < 10;
+  }
+  await carregar();
+  if (v === vez) $("#mais button").onclick = ev => ocupado(ev.currentTarget, carregar);
+}
+
+async function telaPost(v, id){
+  tela(`<h1>Publicação</h1>`, `<p class="vazio">Carregando…</p>`, { voltar:true });
+  const { data:p } = await q(pedidoPosts().eq("id", id).maybeSingle());
+  if (v !== vez) return;
+  if (!p) { $("main").innerHTML = `<p class="vazio">Essa publicação não existe mais.</p>`; return; }
+  $("main").innerHTML = htmlPost(p, true) + `<div id="coments"></div><form class="enviar"><input id="texto" placeholder="Escreva um comentário" maxlength="500" autocomplete="off" required><button class="btn">Enviar</button></form>`;
+  ligarPosts(new Map([[p.id, p.imagem]]), () => location.hash = "#/feed");
+  async function listar(){
+    const { data } = await q(sb.from("foto_comentarios").select(`id,texto,criado_em,quem:foto_perfis!foto_comentarios_autor_fkey(${PERFIL})`).eq("post_id", p.id).order("criado_em", { ascending:false }).limit(100));
+    if (v !== vez) return;
+    $("#coments").innerHTML = data.reverse().map(c => `<div class="linha">${avatar(c.quem)}<div class="cresce">${nomeLink(c.quem)} ${esc(c.texto)}<div class="cinza">${quando(c.criado_em)}</div></div>${c.quem.id === eu.id || p.autor.id === eu.id ? `<button class="ic" data-del="${c.id}" aria-label="Apagar comentário">${ic("lixo")}</button>` : ""}</div>`).join("");
+    app.querySelectorAll("[data-del]").forEach(b => b.onclick = () => ocupado(b, async () => { await q(sb.from("foto_comentarios").delete().eq("id", b.dataset.del)); await listar(); }));
+  }
+  $("form").onsubmit = ev => { ev.preventDefault(); const t = $("#texto").value.trim(); if (!t) return; ocupado($("form .btn"), async () => {
+    await q(sb.from("foto_comentarios").insert({ post_id:p.id, texto:t }));
+    if (v !== vez) return;
+    $("#texto").value = ""; await listar();
+  }); };
+  await listar();
+}
+
+/* ---------- enviar fotos ---------- */
+function reduzir(arquivo, max, quadrado){
+  return new Promise((ok, erro) => {
+    const img = new Image(), u = URL.createObjectURL(arquivo);
+    img.onload = () => {
+      URL.revokeObjectURL(u);
+      let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+      if (quadrado) { const l = Math.min(sw, sh); sx = (sw-l)/2; sy = (sh-l)/2; sw = sh = l; }
+      const k = Math.min(1, max / Math.max(sw, sh)), c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(sw*k)); c.height = Math.max(1, Math.round(sh*k));
+      const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      c.toBlob(b => b ? ok(b) : erro(new Error("imagem")), "image/jpeg", .82);
+    };
+    img.onerror = () => { URL.revokeObjectURL(u); erro(new Error("imagem")); };
+    img.src = u;
+  });
+}
+const uuid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+async function subir(blob){
+  const caminho = `${eu.id}/${uuid()}.jpg`;
+  await q(sb.storage.from("foto").upload(caminho, blob, { contentType:"image/jpeg", cacheControl:"31536000" }));
+  return caminho;
+}
+
+function telaNovo(v){
+  tela(`<h1>Nova publicação</h1>`, `<form class="form"><label class="btn claro" style="text-align:center">Escolher foto<input id="arq" type="file" accept="image/*" hidden></label>
+  <img id="previa" class="foto inteira" alt="Prévia da foto" hidden><textarea id="legenda" placeholder="Escreva uma legenda" maxlength="1000"></textarea>
+  <button class="btn" id="publicar" disabled>Publicar</button></form>`);
+  let blob = null, escolha = 0;
+  $("#arq").onchange = async ev => {
+    const a = ev.target.files[0]; if (!a) return;
+    const n = ++escolha; blob = null; $("#publicar").disabled = true;
+    try {
+      const b = await reduzir(a, 1440);
+      if (n !== escolha || v !== vez) return;
+      blob = b; const img = $("#previa"); URL.revokeObjectURL(img.src); img.src = URL.createObjectURL(b); img.hidden = false; $("#publicar").disabled = false;
+    } catch(e) { if (v !== vez) return; $("#previa").hidden = true; aviso("Não consegui abrir essa imagem. Tente uma foto JPG ou PNG."); }
+  };
+  $("form").onsubmit = ev => { ev.preventDefault(); if (!blob) return; const b = $("#publicar"), legenda = $("#legenda").value.trim(); ocupado(b, async () => {
+    b.textContent = "Publicando…";
+    let caminho;
+    try {
+      caminho = await subir(blob);
+      await q(sb.from("foto_posts").insert({ imagem:caminho, legenda }));
+    } catch(e) { if (caminho) await sb.storage.from("foto").remove([caminho]); b.textContent = "Publicar"; throw e; }
+    aviso("Publicado!"); aba = "todos"; if (v === vez) location.hash = "#/feed";
+  }); };
+}
+
+/* ---------- perfil ---------- */
+async function telaPerfil(v, id){
+  tela(`<h1>Perfil</h1>`, `<p class="vazio">Carregando…</p>`, { voltar: id !== eu.id });
+  const conta = (coluna) => sb.from("foto_seguidores").select("*", { count:"exact", head:true }).eq(coluna, id);
+  const { data:p } = await q(sb.from("foto_perfis").select(PERFIL).eq("id", id).maybeSingle());
+  if (v !== vez) return;
+  if (!p) { $("main").innerHTML = `<p class="vazio">Perfil não encontrado.</p>`; return; }
+  const [posts, seguidores, seguindo, sigo] = await Promise.all([
+    q(sb.from("foto_posts").select("id,imagem", { count:"exact" }).eq("autor", id).order("id", { ascending:false }).limit(60)),
+    q(conta("seguido")), q(conta("seguidor")),
+    q(sb.from("foto_seguidores").select("seguido").eq("seguidor", eu.id).eq("seguido", id))
+  ]);
+  if (v !== vez) return;
+  const meu = id === eu.id; let segue = sigo.data.length > 0, qtd = seguidores.count;
+  $("h1").textContent = p.usuario;
+  $("main").innerHTML = `<div class="linha">${avatar(p, "g")}<div class="nums"><div><b>${posts.count}</b>fotos</div><a href="#/seguidores/${p.id}"><b id="nseg">${qtd}</b>seguidores</a><a href="#/seguindo/${p.id}"><b>${seguindo.count}</b>seguindo</a></div></div>
+  <div class="txt"><b>${esc(p.nome)}</b></div><div class="txt">${esc(p.bio)}</div>
+  <div class="enviar">${meu ? `<a class="btn claro cresce" style="text-align:center" href="#/editar">Editar perfil</a><button class="btn claro" id="sair">Sair</button>` : `<button class="btn cresce ${segue?"claro":""}" id="seguir">${segue?"Deixar de seguir":"Seguir"}</button>`}</div>
+  ${posts.data.length ? `<div class="grade">${posts.data.map(x => `<a href="#/p/${x.id}"><img src="${esc(urlFoto(x.imagem))}" alt="Publicação" loading="lazy"></a>`).join("")}</div>` : `<p class="vazio">Nenhuma foto ainda.</p>`}`;
+  if (meu) $("#sair").onclick = () => sb.auth.signOut();
+  else $("#seguir").onclick = ev => { const b = ev.currentTarget; ocupado(b, async () => {
+    if (segue) await q(sb.from("foto_seguidores").delete().eq("seguidor", eu.id).eq("seguido", id));
+    else { const r = await sb.from("foto_seguidores").insert({ seguido:id }); if (r.error && r.error.code !== "23505") throw r.error; }
+    segue = !segue; qtd += segue ? 1 : -1;
+    b.textContent = segue ? "Deixar de seguir" : "Seguir"; b.classList.toggle("claro", segue);
+    const n = $("#nseg"); if (n && v === vez) n.textContent = qtd;
+  }); };
+}
+
+const linhaPessoa = p => `<a class="linha" href="#/u/${p.id}">${avatar(p)}<div class="cresce"><b>${esc(p.usuario)}</b><div class="cinza">${esc(p.nome)}</div></div></a>`;
+
+async function telaLista(v, tipo, id){
+  const titulo = tipo === "seguidores" ? "Seguidores" : "Seguindo";
+  tela(`<h1>${titulo}</h1>`, `<p class="vazio">Carregando…</p>`, { voltar:true });
+  const [filtro, outro] = tipo === "seguidores" ? ["seguido","seguidor"] : ["seguidor","seguido"];
+  const { data } = await q(sb.from("foto_seguidores").select(`p:foto_perfis!foto_seguidores_${outro}_fkey(${PERFIL})`).eq(filtro, id).limit(200));
+  if (v !== vez) return;
+  $("main").innerHTML = data.length ? data.map(x => linhaPessoa(x.p)).join("") : `<p class="vazio">Ninguém por aqui ainda.</p>`;
+}
+
+function telaEditar(v){
+  tela(`<h1>Editar perfil</h1>`, `<form class="form"><div style="text-align:center">${avatar(perfil, "g")}</div>
+  <label class="btn claro" style="text-align:center"><span id="nomearq">Trocar foto de perfil</span><input id="arq" type="file" accept="image/*" hidden></label>
+  <input id="usuario" value="${esc(perfil.usuario)}" maxlength="20" autocapitalize="none" autocorrect="off" aria-label="Nome de usuário" required>
+  <input id="nome" value="${esc(perfil.nome)}" maxlength="40" placeholder="Nome">
+  <textarea id="bio" maxlength="150" placeholder="Biografia">${esc(perfil.bio)}</textarea>
+  <button class="btn">Salvar</button><p class="erro" id="erro"></p></form>`, { voltar:true });
+  $("#arq").onchange = ev => { if (ev.target.files[0]) $("#nomearq").textContent = "Foto escolhida ✓"; };
+  $("form").onsubmit = ev => { ev.preventDefault(); ocupado($("form button.btn"), async () => {
+    const usuario = $("#usuario").value.trim().toLowerCase(), arq = $("#arq").files[0];
+    if (!/^[a-z0-9_.]{3,20}$/.test(usuario)) { $("#erro").textContent = "Use de 3 a 20 letras sem acento, números, ponto ou _"; return; }
+    const novo = { usuario, nome: $("#nome").value.trim(), bio: $("#bio").value.trim() }, antigo = perfil.avatar;
+    if (arq) { let b; try { b = await reduzir(arq, 320, true); } catch(e) { $("#erro").textContent = "Não consegui abrir essa imagem."; return; } novo.avatar = await subir(b); }
+    const r = await sb.from("foto_perfis").update(novo).eq("id", eu.id).select(PERFIL).single();
+    if (r.error) { if (novo.avatar) await sb.storage.from("foto").remove([novo.avatar]); $("#erro").textContent = traduz(r.error); return; }
+    if (novo.avatar && antigo) await sb.storage.from("foto").remove([antigo]);
+    perfil = r.data; aviso("Perfil salvo."); if (v === vez) location.hash = "#/u/" + eu.id;
+  }); };
+}
+
+/* ---------- busca e atividade ---------- */
+async function telaBuscar(v){
+  tela(`<input id="busca" type="search" placeholder="Buscar pessoas" autocapitalize="none" aria-label="Buscar pessoas">`, `<div id="res"></div><div id="explorar" class="grade"></div>`);
+  let espera, n = 0;
+  $("#busca").oninput = ev => {
+    const t = ev.target.value.trim().toLowerCase().replace(/[^\p{L}\p{N}_. ]/gu, ""); const meu = ++n;
+    clearTimeout(espera);
+    $("#explorar").hidden = !!ev.target.value.trim();
+    if (!t) { $("#res").innerHTML = ev.target.value.trim() ? `<p class="vazio">Ninguém encontrado.</p>` : ""; return; }
+    espera = setTimeout(async () => {
+      const padrao = "%" + t.replace(/_/g, "\\_") + "%";
+      const r = await sb.from("foto_perfis").select(PERFIL).or(`usuario.ilike."${padrao.replace(/\\/g,"\\\\")}",nome.ilike."${padrao.replace(/\\/g,"\\\\")}"`).limit(30);
+      if (v !== vez || meu !== n) return;
+      if (r.error) return aviso(traduz(r.error));
+      $("#res").innerHTML = r.data.length ? r.data.map(linhaPessoa).join("") : `<p class="vazio">Ninguém encontrado.</p>`;
+    }, 300);
+  };
+  const { data } = await q(sb.from("foto_posts").select("id,imagem").order("id", { ascending:false }).limit(30));
+  if (v !== vez) return;
+  $("#explorar").innerHTML = data.map(x => `<a href="#/p/${x.id}"><img src="${esc(urlFoto(x.imagem))}" alt="Publicação" loading="lazy"></a>`).join("");
+}
+
+async function telaAtividade(v){
+  tela(`<h1>Atividade</h1>`, `<p class="vazio">Carregando…</p>`);
+  const [c, m, s] = await Promise.all([
+    q(sb.from("foto_curtidas").select(`criado_em,post_id,quem:foto_perfis!foto_curtidas_usuario_id_fkey(${PERFIL}),post:foto_posts!inner(autor)`).eq("post.autor", eu.id).neq("usuario_id", eu.id).order("criado_em", { ascending:false }).limit(30)),
+    q(sb.from("foto_comentarios").select(`criado_em,post_id,texto,quem:foto_perfis!foto_comentarios_autor_fkey(${PERFIL}),post:foto_posts!inner(autor)`).eq("post.autor", eu.id).neq("autor", eu.id).order("criado_em", { ascending:false }).limit(30)),
+    q(sb.from("foto_seguidores").select(`criado_em,quem:foto_perfis!foto_seguidores_seguidor_fkey(${PERFIL})`).eq("seguido", eu.id).order("criado_em", { ascending:false }).limit(30))
+  ]);
+  if (v !== vez) return;
+  const itens = [
+    ...c.data.map(x => ({ ...x, o:"curtiu sua foto", para:"#/p/" + x.post_id })),
+    ...m.data.map(x => ({ ...x, o:"comentou: " + x.texto, para:"#/p/" + x.post_id })),
+    ...s.data.map(x => ({ ...x, o:"começou a seguir você", para:"#/u/" + x.quem.id }))
+  ].sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
+  $("main").innerHTML = itens.length ? itens.map(x => `<a class="linha" href="${x.para}">${avatar(x.quem)}<div class="cresce"><b>${esc(x.quem.usuario)}</b> ${esc(x.o)} <span class="cinza">· ${quando(x.criado_em)}</span></div></a>`).join("") : `<p class="vazio">Curtidas, comentários e novos seguidores aparecem aqui.</p>`;
+}
+
+/* ---------- navegação ---------- */
+async function rota(){
+  if (!eu || !perfil) return;
+  const v = ++vez, [, r = "feed", id] = location.hash.split("/");
+  window.scrollTo(0, 0);
+  try {
+    if (r === "buscar") await telaBuscar(v);
+    else if (r === "novo") telaNovo(v);
+    else if (r === "atividade") await telaAtividade(v);
+    else if (r === "p" && /^\d+$/.test(id)) await telaPost(v, Number(id));
+    else if (r === "u" && /^[0-9a-f-]{36}$/.test(id)) await telaPerfil(v, id);
+    else if ((r === "seguidores" || r === "seguindo") && /^[0-9a-f-]{36}$/.test(id)) await telaLista(v, r, id);
+    else if (r === "editar") telaEditar(v);
+    else await telaFeed(v);
+  } catch(e) {
+    console.warn(e);
+    if (v !== vez) return;
+    const alvo = $("#lista") || $("main");
+    alvo.innerHTML = `<div class="vazio">${esc(traduz(e))}<br><button class="btn" id="denovo">Tentar de novo</button></div>`;
+    $("#denovo").onclick = rota;
+  }
+}
+
+async function comecar(sessao){
+  eu = sessao.user;
+  try {
+    const { data } = await q(sb.from("foto_perfis").select(PERFIL).eq("id", eu.id).maybeSingle());
+    perfil = data;
+  } catch(e) {
+    console.warn(e);
+    app.innerHTML = `<div class="vazio">${esc(traduz(e))}<br><button class="btn" id="denovo">Tentar de novo</button></div>`;
+    $("#denovo").onclick = () => comecar(sessao);
+    return;
+  }
+  if (perfil) rota(); else telaPrimeiroPerfil();
+}
+
+async function iniciar(){
+  if (!window.supabase) { app.innerHTML = `<p class="vazio">Não consegui carregar o app. Verifique a internet e recarregue a página.</p>`; return; }
+  sb = window.supabase.createClient(URL_SB, CHAVE);
+  window.addEventListener("hashchange", rota);
+  sb.auth.onAuthStateChange(evento => {
+    if (evento === "SIGNED_OUT") { eu = perfil = null; vez++; aba = "todos"; history.replaceState(null, "", location.pathname); telaEntrar(false); }
+  });
+  const { data } = await sb.auth.getSession();
+  if (data.session) await comecar(data.session); else telaEntrar(false);
+}
+iniciar();
+</script>
+</body>
+</html>
